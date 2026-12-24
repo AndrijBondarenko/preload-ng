@@ -3,6 +3,7 @@ name: Build ARM64 (Native)
 on:
   push:
     branches: [ master, main ]
+    tags: [ 'v*' ]
   workflow_dispatch:
 
 jobs:
@@ -25,12 +26,37 @@ jobs:
 
       - name: Build release
         env:
-          # Вимикаємо target-cpu=native, щоб бінарник запускався на будь-якому ARM64 CPU
+          # Вимикаємо target-cpu=native для сумісності з процесором планшета
           CARGO_BUILD_RUSTFLAGS: "-C target-cpu=generic"
-        run: cargo build --release --locked --bin preload-ng
+        run: cargo build --release --locked --bin cli
+
+      - name: Package binary, config, and systemd units
+        run: |
+          mkdir -p dist/systemd
+
+          # Бінарник
+          if [ -f target/release/preload-ng ]; then
+            cp target/release/preload-ng dist/preload-ng
+          else
+            cp target/release/cli dist/preload-ng
+          fi
+          chmod +x dist/preload-ng
+
+          # Конфіг та документація
+          cp docs/config.example.toml dist/config.example.toml
+          [ -f docs/packaging.md ] && cp docs/packaging.md dist/packaging.md
+
+          # Systemd-юніти (копіюємо з packaging/ або всі знайдені .service файли)
+          if [ -d packaging ]; then
+            cp -r packaging/* dist/systemd/
+          else
+            find . -maxdepth 3 -name "*.service" -exec cp {} dist/systemd/ \;
+          fi
+
+          tar -czvf preload-ng-aarch64-linux-gnu.tar.gz -C dist .
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: preload-ng-aarch64-linux-gnu
-          path: target/release/preload-ng
+          path: preload-ng-aarch64-linux-gnu.tar.gz
